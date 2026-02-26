@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Budget Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body class="bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white min-h-screen p-6">
+
+<div class="max-w-6xl mx-auto">
+
+  <!-- LOGIN -->
+  <div id="loginSection" class="text-center mt-20">
+    <h1 class="text-4xl font-bold mb-6">Budget Tracker</h1>
+    <button id="loginBtn" class="px-6 py-3 bg-blue-600 rounded-xl hover:bg-blue-700">
+      Login with Google
+    </button>
+  </div>
+
+  <!-- APP -->
+  <div id="appSection" class="hidden">
+
+    <div class="flex justify-between items-center mb-6">
+      <h1 class="text-3xl font-bold">Dashboard</h1>
+      <button id="logoutBtn" class="px-4 py-2 bg-red-600 rounded-lg">Logout</button>
+    </div>
+
+    <!-- SUMMARY CARDS -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+      <div class="bg-gray-800 p-4 rounded-xl">
+        <p class="text-gray-400">Income</p>
+        <h2 id="totalIncome" class="text-2xl font-bold">0</h2>
+      </div>
+      <div class="bg-gray-800 p-4 rounded-xl">
+        <p class="text-gray-400">Expenses</p>
+        <h2 id="totalExpenses" class="text-2xl font-bold">0</h2>
+      </div>
+      <div class="bg-gray-800 p-4 rounded-xl">
+        <p class="text-gray-400">Unsettled Dues</p>
+        <h2 id="totalDues" class="text-2xl font-bold">0</h2>
+      </div>
+      <div class="bg-gray-800 p-4 rounded-xl">
+        <p class="text-gray-400">Remaining</p>
+        <h2 id="remaining" class="text-2xl font-bold text-green-400">0</h2>
+      </div>
+    </div>
+
+    <!-- ADD INCOME -->
+    <div class="bg-gray-800 p-6 rounded-xl mb-6">
+      <h2 class="text-xl mb-4">Add Income</h2>
+      <div class="grid md:grid-cols-4 gap-4">
+        <input id="incomeTitle" placeholder="Title" class="p-2 rounded bg-gray-700">
+        <input id="incomeAmount" type="number" placeholder="Amount" class="p-2 rounded bg-gray-700">
+        <input id="incomeCategory" placeholder="Category" class="p-2 rounded bg-gray-700">
+        <button onclick="addIncome()" class="bg-green-600 p-2 rounded">Add</button>
+      </div>
+    </div>
+
+    <!-- ADD EXPENSE -->
+    <div class="bg-gray-800 p-6 rounded-xl mb-6">
+      <h2 class="text-xl mb-4">Add Expense</h2>
+      <div class="grid md:grid-cols-4 gap-4">
+        <input id="expenseTitle" placeholder="Title" class="p-2 rounded bg-gray-700">
+        <input id="expenseAmount" type="number" placeholder="Amount" class="p-2 rounded bg-gray-700">
+        <input id="expenseCategory" placeholder="Category" class="p-2 rounded bg-gray-700">
+        <button onclick="addExpense()" class="bg-red-600 p-2 rounded">Add</button>
+      </div>
+    </div>
+
+    <!-- CHART -->
+    <div class="bg-gray-800 p-6 rounded-xl">
+      <canvas id="summaryChart"></canvas>
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+
+const SUPABASE_URL = "https://YOUR_PROJECT_ID.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR_PUBLIC_ANON_KEY";
+
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let chart;
+
+document.getElementById("loginBtn").onclick = async () => {
+  await supabaseClient.auth.signInWithOAuth({ provider: "google" });
+};
+
+document.getElementById("logoutBtn").onclick = async () => {
+  await supabaseClient.auth.signOut();
+};
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+  if (session) {
+    document.getElementById("loginSection").classList.add("hidden");
+    document.getElementById("appSection").classList.remove("hidden");
+    loadData();
+  } else {
+    document.getElementById("loginSection").classList.remove("hidden");
+    document.getElementById("appSection").classList.add("hidden");
+  }
+});
+
+async function addIncome() {
+  const user = (await supabaseClient.auth.getUser()).data.user;
+  await supabaseClient.from("income").insert([{
+    user_id: user.id,
+    title: incomeTitle.value,
+    amount: incomeAmount.value,
+    category: incomeCategory.value,
+    received_at: new Date()
+  }]);
+  loadData();
+}
+
+async function addExpense() {
+  const user = (await supabaseClient.auth.getUser()).data.user;
+  await supabaseClient.from("expenses").insert([{
+    user_id: user.id,
+    title: expenseTitle.value,
+    amount: expenseAmount.value,
+    category: expenseCategory.value,
+    happened_at: new Date()
+  }]);
+  loadData();
+}
+
+async function loadData() {
+  const user = (await supabaseClient.auth.getUser()).data.user;
+
+  const { data: income } = await supabaseClient.from("income").select("*").eq("user_id", user.id);
+  const { data: expenses } = await supabaseClient.from("expenses").select("*").eq("user_id", user.id);
+  const { data: dues } = await supabaseClient.from("dues").select("*").eq("user_id", user.id).eq("settled", false);
+
+  const totalIncome = income.reduce((a,b)=>a+Number(b.amount),0);
+  const totalExpenses = expenses.reduce((a,b)=>a+Number(b.amount),0);
+  const totalDues = dues.reduce((a,b)=>a+Number(b.amount),0);
+
+  document.getElementById("totalIncome").innerText = totalIncome;
+  document.getElementById("totalExpenses").innerText = totalExpenses;
+  document.getElementById("totalDues").innerText = totalDues;
+  document.getElementById("remaining").innerText = totalIncome - totalExpenses - totalDues;
+
+  renderChart(totalIncome, totalExpenses, totalDues);
+}
+
+function renderChart(income, expenses, dues) {
+  if(chart) chart.destroy();
+  chart = new Chart(document.getElementById("summaryChart"), {
+    type: "bar",
+    data: {
+      labels: ["Income","Expenses","Dues"],
+      datasets: [{
+        label: "Amount",
+        data: [income, expenses, dues]
+      }]
+    }
+  });
+}
+
+</script>
+</body>
+</html>
